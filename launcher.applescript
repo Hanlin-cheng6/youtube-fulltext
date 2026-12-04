@@ -3,12 +3,11 @@ set portCheck to "lsof -nP -iTCP:8765 -sTCP:LISTEN > /dev/null 2>&1 && echo runn
 set portState to do shell script portCheck
 
 if portState is "stopped" then
-	set cmdText to "cd " & quoted form of toolDir & " && .venv/bin/python app.py"
+	set cmdText to "cd " & quoted form of toolDir & " && ./start.command"
 	tell application "Terminal"
 		activate
 		do script cmdText
 	end tell
-	delay 3
+else
+	do shell script "open http://127.0.0.1:8765"
 end if
-
-do shell script "open http://127.0.0.1:8765"

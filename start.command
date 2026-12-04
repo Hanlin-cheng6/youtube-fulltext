@@ -2,6 +2,12 @@
 set -e
 cd "$(dirname "$0")"
 
+# python.org 官方安装包在 macOS 上常缺根证书，导致 pip 报 CERTIFICATE_VERIFY_FAILED。
+# 若系统证书文件存在就指过去；其他平台没有该文件则保持默认。
+if [ -f /etc/ssl/cert.pem ]; then
+  export SSL_CERT_FILE=/etc/ssl/cert.pem
+fi
+
 if [ ! -d ".venv" ]; then
   python3 -m venv .venv
 fi
