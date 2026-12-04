@@ -444,6 +444,116 @@ def transcribe_audio(
     }
 
 
+def _split_for_translation(text: str, max_chars: int = 3500) -> list[str]:
+    """按段落把长文本切成适合单次 API 请求的块，尽量不切断句子。"""
+    paragraphs = (text or "").split("\n")
+    chunks: list[str] = []
+    current: list[str] = []
+    size = 0
+    for para in paragraphs:
+        if current and size + len(para) > max_chars:
+            chunks.append("\n".join(current))
+            current, size = [], 0
+        current.append(para)
+        size += len(para) + 1
+    if current:
+        chunks.append("\n".join(current))
+    return [c for c in chunks if c.strip()]
+
+
+def is_english_language(code: str | None) -> bool:
+    """判断是否为需要翻译的英文内容。"""
+    return bool(code) and (code or "").lower().startswith("en")
+
+
+def translate_to_chinese(
+    text: str,
+    api_key: str,
+    job_dir: Path | None = None,
+    cache_key: str | None = None,
+    progress_cb=None,
+    settings: dict | None = None,
+) -> dict[str, Any]:
+    """调用 DeepSeek API 把英文字幕翻译成中文，支持分块、缓存、进度回报。"""
+    import requests
+
+    if not api_key:
+        return {"ok": False, "error": "missing_api_key"}
+    if not text or not text.strip():
+        return {"ok": False, "error": "empty_text"}
+
+    base_url = (settings or {}).get("translate_base_url") or "https://api.deepseek.com"
+    model = (settings or {}).get("translate_model") or "deepseek-chat"
+    endpoint = base_url.rstrip("/") + "/chat/completions"
+
+    # 命中缓存直接返回（长视频翻译很贵，中断后可续）
+    cache_path = None
+    if job_dir and cache_key:
+        cache_path = job_dir / "clips" / f"{cache_key}.translation.txt"
+        if cache_path.exists():
+            cached = cache_path.read_text(encoding="utf-8")
+            if cached.strip():
+                return {"ok": True, "text": cached, "cached": True, "chunks": 0}
+
+    chunks = _split_for_translation(text)
+    if not chunks:
+        return {"ok": False, "error": "empty_text"}
+
+    # DeepSeek 国内可直连；关闭 trust_env 避免系统代理把国内请求绕出去失败
+    session = requests.Session()
+    session.trust_env = False
+    headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
+    system_prompt = (
+        "你是专业的字幕翻译助手。把用户提供的英文视频字幕准确翻译成中文简体中文。"
+        "要求：忠实原意、口语自然、保留专有名词；保留原文的换行与段落结构；"
+        "只输出译文，不要任何解释、注释或额外标题。"
+    )
+
+    results: list[str] = []
+    for i, chunk in enumerate(chunks, 1):
+        payload = {
+            "model": model,
+            "messages": [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": chunk},
+            ],
+            "temperature": 0.2,
+            "stream": False,
+        }
+        last_error = None
+        for attempt in range(1, 4):
+            try:
+                resp = session.post(endpoint, json=payload, headers=headers, timeout=180)
+                if resp.status_code != 200:
+                    raise RuntimeError(f"HTTP {resp.status_code}: {clean_error(resp.text)[:160]}")
+                data = resp.json()
+                translated = (data.get("choices") or [{}])[0].get("message", {}).get("content", "")
+                if not translated or not translated.strip():
+                    raise RuntimeError("API returned empty translation")
+                results.append(translated.strip())
+                last_error = None
+                break
+            except Exception as exc:
+                last_error = exc
+                if attempt < 3:
+                    import time as _time
+
+                    _time.sleep(2 * attempt)
+        if last_error is not None:
+            return {
+                "ok": False,
+                "error": f"translate_failed_at_chunk_{i}/{len(chunks)}: {core_error_short(last_error)}",
+            }
+        if progress_cb:
+            progress_cb("translate", i, len(chunks))
+
+    translated_text = "\n\n".join(results)
+    if cache_path:
+        cache_path.parent.mkdir(parents=True, exist_ok=True)
+        cache_path.write_text(translated_text, encoding="utf-8")
+    return {"ok": True, "text": translated_text, "chunks": len(chunks)}
+
+
 def load_status(job_dir: Path) -> dict[str, Any]:
     path = job_dir / "status.json"
     return json.loads(path.read_text(encoding="utf-8"))
@@ -559,6 +669,19 @@ def _write_video_files(job_dir: Path, rec: dict[str, Any], index: int) -> str:
         "",
     ]
     (video_dir / "全文.md").write_text("\n".join(md), encoding="utf-8")
+    if rec.get("translation"):
+        cn = [
+            f"# {title}（中文翻译）",
+            "",
+            f"- 原文语言: {rec.get('language_code') or '-'}",
+            f"- 翻译服务: DeepSeek ({rec.get('translate_model') or 'deepseek-chat'})",
+            "",
+            "## 全文（中文）",
+            "",
+            rec["translation"],
+            "",
+        ]
+        (video_dir / "全文_中文.md").write_text("\n".join(cn), encoding="utf-8")
     if rec.get("srt"):
         (video_dir / "字幕.srt").write_text(rec["srt"], encoding="utf-8")
     (video_dir / "视频信息.txt").write_text(
@@ -606,10 +729,14 @@ def combine_results(job_dir: Path, status: dict[str, Any]) -> Path:
                 f"语言: {rec.get('language_code') or '-'}",
                 f"来源: {rec.get('source') or '-'}",
                 "",
+                "--- 原文 ---",
+                "",
                 rec.get("text") or "(无内容)",
                 "",
             ]
         )
+        if rec.get("translation"):
+            lines.extend(["--- 中文翻译 ---", "", rec["translation"], ""])
     out = job_dir / "all_transcripts.txt"
     out.write_text("\n".join(lines), encoding="utf-8")
     return out
@@ -716,6 +843,54 @@ def run_job(job_id: str, items: list[dict], settings: dict, job_dir: Path) -> No
             except Exception as exc:
                 rec["error"] = f"{type(exc).__name__}: {exc}"
                 append_log(status, f"[{index}/{total}] 转写失败：{rec['error']}")
+
+        # 自动翻译：开启开关且配置了 API key 时，把非中文内容翻成中文
+        if (
+            rec["text"]
+            and settings.get("translate")
+            and settings.get("translate_api_key")
+            and not (rec.get("language_code") or "").lower().startswith("zh")
+        ):
+            append_log(
+                status,
+                f"[{index}/{total}] 开始翻译成中文（语言={rec.get('language_code')}）",
+            )
+            save_status(job_dir, status)
+
+            def translate_progress(phase: str, done: int, total_chunks: int) -> None:
+                st = load_status(job_dir)
+                pct = int(done / total_chunks * 100) if total_chunks else 0
+                st["progress"] = {
+                    "video_id": video_id,
+                    "phase": "translate",
+                    "pct": pct,
+                    "message": f"[{index}/{total}] 翻译中 {done}/{total_chunks} 段",
+                    "index": index,
+                    "total": total,
+                }
+                save_status(job_dir, st)
+
+            tr = translate_to_chinese(
+                rec["text"],
+                settings["translate_api_key"],
+                job_dir=job_dir,
+                cache_key=video_id,
+                progress_cb=translate_progress,
+                settings=settings,
+            )
+            # 翻译期间进度回调已更新磁盘状态，这里重新载入再记日志，避免覆盖
+            status = load_status(job_dir)
+            if tr.get("ok"):
+                rec["translation"] = tr["text"]
+                rec["translate_model"] = (settings.get("translate_model") or "deepseek-chat")
+                append_log(
+                    status,
+                    f"[{index}/{total}] 翻译完成（{tr.get('chunks', '缓存')} 段）"
+                    + ("，命中缓存" if tr.get("cached") else ""),
+                )
+            else:
+                append_log(status, f"[{index}/{total}] 翻译失败：{tr.get('error')}（原文仍保留）")
+            save_status(job_dir, status)
 
         if rec["text"]:
             _write_video_files(job_dir, rec, index)

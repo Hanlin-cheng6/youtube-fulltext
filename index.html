@@ -157,6 +157,15 @@ https://youtu.be/a17R16bsq4U?si=5j-jwWT-KV_O-5Cp</textarea>
       </label>
       <label><input type="checkbox" id="cleanAnn" checked> 清理 [Music] 等噪声标记</label>
     </div>
+    <div class="row" style="border-top:1px solid var(--border);padding-top:14px;margin-top:6px;">
+      <label><input type="checkbox" id="translateOn"> 抓完后自动翻译成中文（英文字幕 → 中文）</label>
+    </div>
+    <div class="row" id="translateRow" style="display:none;">
+      <label style="flex:1;min-width:260px;">DeepSeek API Key：
+        <input type="password" id="apiKey" placeholder="sk-xxxxxxxx" style="width:100%;padding:7px 9px;border:1px solid var(--border);border-radius:6px;margin-top:4px;">
+      </label>
+    </div>
+    <p class="note">翻译使用 DeepSeek API（deepseek-chat），需在 <a href="https://platform.deepseek.com/api_keys" target="_blank">platform.deepseek.com</a> 申请 key。翻译结果保存为「全文_中文.md」，原文仍保留；中文视频自动跳过翻译；长文本分段翻译并缓存，中断后重跑不重复扣费。Key 只在本机使用，不上传任何第三方。</p>
     <div class="row">
       <button class="primary" id="startBtn" disabled>开始整理</button>
     </div>
@@ -191,7 +200,9 @@ function collectSettings() {
     proxy_url: $("proxyUrl").value.trim(),
     model_size: $("modelSize").value,
     device: $("device").value,
-    clean_annotations: $("cleanAnn").checked
+    clean_annotations: $("cleanAnn").checked,
+    translate: $("translateOn").checked,
+    translate_api_key: $("apiKey").value.trim()
   };
 }
 
@@ -295,6 +306,12 @@ async function start() {
   if (!items.length) return;
 
   const settings = collectSettings();
+  if (settings.translate && !settings.translate_api_key) {
+    $("jobMsg").className = "msg error";
+    $("jobMsg").textContent = "已勾选自动翻译，请先填写 DeepSeek API Key（或取消勾选翻译）";
+    $("apiKey").focus();
+    return;
+  }
   $("startBtn").disabled = true;
   try {
     const resp = await fetch("/api/run", {
@@ -395,6 +412,12 @@ async function showNetwork() {
 
 $("probeBtn").addEventListener("click", probe);
 showNetwork();
+$("translateOn").addEventListener("change", () => {
+  $("translateRow").style.display = $("translateOn").checked ? "flex" : "none";
+  if ($("translateOn").checked && !$("apiKey").value.trim()) {
+    $("apiKey").focus();
+  }
+});
 $("startBtn").addEventListener("click", start);
 $("clearBtn").addEventListener("click", () => {
   probeItems = [];
