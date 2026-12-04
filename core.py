@@ -2,11 +2,17 @@ from __future__ import annotations
 
 import html
 import json
+import os
 import re
+import subprocess
+import sys
 import threading
 from datetime import datetime
 from pathlib import Path
 from typing import Any
+
+IS_WINDOWS = sys.platform.startswith("win")
+IS_MACOS = sys.platform == "darwin"
 
 MODEL_CACHE: dict[tuple[str, str], Any] = {}
 STATUS_LOCK = threading.Lock()
@@ -85,14 +91,15 @@ def _proxy_settings(settings: dict | None) -> tuple[str, str]:
 
 
 def detect_system_proxy() -> str | None:
-    """读取 macOS 系统代理设置，作为“跟随系统”模式的真实代理来源。
+    """读取系统代理设置，作为“跟随系统”模式的真实代理来源。
 
     某些运行环境（沙箱、CI、虚拟桌面）会注入与本机实际代理不同的 HTTP_PROXY，
-    导致连接失败。这里直接向 macOS 系统查询真实代理，避免被环境变量误导。
+    导致连接失败。这里直接向操作系统查询真实代理，避免被环境变量误导。
+    macOS 用 scutil；Windows 用注册表 Internet Settings；两者失败时返回 None。
     """
+    if IS_WINDOWS:
+        return _detect_windows_proxy()
     try:
-        import subprocess
-
         out = subprocess.run(
             ["scutil", "--proxy"], capture_output=True, text=True, timeout=4
         ).stdout
@@ -110,6 +117,40 @@ def detect_system_proxy() -> str | None:
             return f"http://{field('HTTPSProxy')}:{field('HTTPSPort')}"
         if field("HTTPEnable") == "1" and field("HTTPProxy") and field("HTTPPort"):
             return f"http://{field('HTTPProxy')}:{field('HTTPPort')}"
+    except Exception:
+        pass
+    return None
+
+
+def _detect_windows_proxy() -> str | None:
+    """从 Windows 注册表读取当前用户的 IE/系统代理（多数科学上网工具写这里）。"""
+    try:
+        import winreg  # type: ignore[import-not-found]
+
+        key = winreg.OpenKey(
+            winreg.HKEY_CURRENT_USER,
+            r"Software\Microsoft\Windows\CurrentVersion\Internet Settings",
+        )
+        try:
+            enabled, _ = winreg.QueryValueEx(key, "ProxyEnable")
+            server, _ = winreg.QueryValueEx(key, "ProxyServer")
+        finally:
+            winreg.CloseKey(key)
+        if not enabled or not server:
+            return None
+        server = str(server).strip()
+        # 常见格式："127.0.0.1:7890" 或 "http=127.0.0.1:7890;https=127.0.0.1:7890"
+        if server.startswith("http://") or server.startswith("https://"):
+            return server
+        if "=" in server or ";" in server:
+            parts = dict(
+                part.split("=", 1)
+                for part in server.split(";")
+                if "=" in part
+            )
+            server = parts.get("https") or parts.get("http") or ""
+        if server and not server.startswith(("http://", "https://")):
+            return f"http://{server}"
     except Exception:
         pass
     return None
@@ -767,6 +808,10 @@ OBSIDIAN_SUBDIR = "YouTube全文整理"
 
 
 def obsidian_config_path() -> Path:
+    """Obsidian 配置文件位置随平台不同：macOS 在 ~/Library，Windows 在 %APPDATA%。"""
+    if IS_WINDOWS:
+        appdata = os.environ.get("APPDATA") or str(Path.home() / "AppData" / "Roaming")
+        return Path(appdata) / "obsidian" / "obsidian.json"
     return Path.home() / "Library" / "Application Support" / "obsidian" / "obsidian.json"
 
 

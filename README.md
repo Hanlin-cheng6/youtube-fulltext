@@ -37,14 +37,19 @@
 
 ### 环境要求
 
-- macOS（代理自动检测用 `scutil`；其他系统需手动指定代理或直连）
+- **macOS 或 Windows**（核心代码跨平台；Linux 理论可用但未专门适配后台启动）
 - Python 3.10+
-- **ffmpeg**（系统级依赖，音频转写必需）
+- **ffmpeg**（系统级依赖，仅无字幕、需要音频转写时必需）
 
 ```bash
-# 安装 ffmpeg
+# macOS
 brew install ffmpeg
+
+# Windows：从 https://www.gyan.dev/ffmpeg/builds/ 下载 essentials 版，
+# 解压后把 bin 目录加入 PATH；或用 winget install Gyan.FFmpeg
 ```
+
+Windows 下代理自动检测也能用（读注册表的 Internet Settings）；检测不到时在界面选「直连」或「自定义代理」即可。Obsidian 库会自动读 `%APPDATA%\obsidian\obsidian.json`。
 
 ### 方式一：后台服务（推荐，开机自启、不占终端窗口）
 
@@ -66,28 +71,58 @@ cd youtube-fulltext
 
 后台模式不会自动弹浏览器。需要界面时双击桌面 App，或手动打开 <http://127.0.0.1:8765>。
 
-### 方式二：桌面 App（最省事）
+### 方式二：Windows 后台服务（开机自启、不占窗口）
+
+在 PowerShell 里（或直接双击 `service.bat` 后输入命令）：
+
+```powershell
+.\service.ps1 install
+```
+
+等价于双击 `service.bat` 并输入 `install`。它会自动建虚拟环境、装依赖、在当前用户「启动」文件夹放一个快捷方式实现开机自启，然后后台运行服务，不弹窗口。日志在 `logs/service.{out,err}.log`。
+
+```powershell
+.\service.ps1 status    # 查看状态
+.\service.ps1 restart   # 重启
+.\service.ps1 stop      # 停止
+.\service.ps1 logs      # 看日志
+.\service.ps1 uninstall # 卸载并取消自启
+```
+
+不需要管理员权限；如果想在其他机器用，把整个项目目录复制过去再跑一次 `install` 即可（路径已全部按脚本自身位置推断）。
+
+### 方式三：桌面 App（仅 macOS）
 
 ```bash
 ./build_app.sh
 ```
 
-桌面生成 `YouTube全文整理.app`。双击它会自动确保后台服务在跑（首次会请求系统授权），然后打开浏览器。**全程不弹终端窗口、不占用任何终端**，终端窗口留给你做别的项目。
+桌面生成 `YouTube全文整理.app`。双击它会自动确保后台服务在跑（首次会请求系统授权），然后打开浏览器。**全程不弹终端窗口、不占用任何终端**。
 
-### 方式三：命令行前台启动（临时用）
+### 方式四：命令行前台启动（临时用）
 
 ```bash
+# macOS / Linux
 ./start.command
+
+# Windows（双击或 cmd 里运行）
+start.bat
 ```
 
-会占用当前终端窗口（关掉窗口或 Ctrl+C 即停止），并自动打开浏览器。适合临时调试。
+会占用当前终端/命令行窗口（关掉窗口或 Ctrl+C 即停止），并自动打开浏览器。适合临时调试。
 
-### 方式四：手动启动
+### 方式五：手动启动
 
 ```bash
+# macOS / Linux
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
 .venv/bin/python app.py
+
+# Windows
+python -m venv .venv
+.venv\Scripts\pip install -r requirements.txt
+.venv\Scripts\python app.py
 ```
 
 然后打开 <http://127.0.0.1:8765>。
@@ -206,7 +241,7 @@ outputs/<任务ID>/
 - **自动字幕不等于原文**：尤其中文口播，自动字幕可能书面化改写或有错字。追求原文时建议强制走 ASR。
 - **翻译字幕陷阱**：`auto` 模式优先挑英语字幕，但某些视频只有翻译字幕，此时抓到的是译本而非口播原文，输出里会标注语言代码供你判断。
 - **CPU 转写慢**：2 小时视频在 CPU 上用 `large-v3-turbo` 可能要几十分钟甚至更久；有 NVIDIA 显卡可在界面把设备切到 `cuda`（需对应版本的 PyTorch）。
-- **macOS 优先**：`detect_system_proxy()` 依赖 `scutil`。Linux/Windows 上请选"直连"或"自定义代理"。
+- **代理检测**：macOS 用 `scutil`，Windows 读注册表 Internet Settings；如果都取不到，界面选"直连"或"自定义代理"即可。Linux 未做系统代理自动检测，需手动指定。
 
 ## 合规提醒（使用前必读）
 

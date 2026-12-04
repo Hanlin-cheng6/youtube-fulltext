@@ -8,58 +8,64 @@
 
 ## 准备工作：确认三个东西
 
-### 1. 你是 macOS
+### 1. 操作系统：macOS 或 Windows 都可以
 
-本教程的「后台服务」用了 macOS 自带的 launchd。Windows / Linux 用户请看 README 的「方式四：手动启动」。
+- macOS：后台服务用 `launchd`（下面的「第 1 步 · macOS」）
+- Windows：后台服务用启动文件夹快捷方式（下面的「第 1 步 · Windows」）
 
 ### 2. 电脑上有 Python 3.10 以上
 
-打开「终端」（按 `Command + 空格`，输入「终端」，回车），输入：
+- **macOS**：打开「终端」（按 `Command + 空格`，输入「终端」，回车），输入 `python3 --version`
+- **Windows**：按 `Win + R`，输入 `cmd` 回车，输入 `python --version`
 
-```bash
-python3 --version
-```
+看到 `Python 3.xx.x` 且数字 ≥ 10 就可以。
 
-看到 `Python 3.xx.x` 且数字 ≥ 10 就可以。如果提示 command not found，去 [python.org](https://www.python.org/downloads/macos/) 下载安装。
+- macOS 没装：去 [python.org](https://www.python.org/downloads/macos/) 下载安装
+- Windows 没装：去 [python.org](https://www.python.org/downloads/windows/) 下载，**安装时务必勾选「Add Python to PATH」**
 
-### 3. 电脑上有 ffmpeg
+### 3. 电脑上有 ffmpeg（仅无字幕视频需要）
 
-在终端输入：
-
-```bash
-brew install ffmpeg
-```
-
-如果提示 `brew: command not found`，先装 Homebrew（官网 [brew.sh](https://brew.sh)，把首页那条命令整段复制进终端回车），装完再执行上面那条。
+- **macOS**：终端输入 `brew install ffmpeg`。若提示 `brew: command not found`，先去 [brew.sh](https://brew.sh) 把首页那条命令整段复制进终端回车，装完再执行
+- **Windows**：去 [gyan.dev/ffmpeg/builds](https://www.gyan.dev/ffmpeg/builds/) 下载 essentials 版 ZIP，解压到 `C:\ffmpeg`，然后把 `C:\ffmpeg\bin` 加入 PATH（设置 → 系统 → 关于 → 高级系统设置 → 环境变量 → Path → 新建）；或在 PowerShell 里执行 `winget install Gyan.FFmpeg`
 
 ---
 
 ## 第 1 步：把项目弄到电脑上，并让它在后台跑
 
-在终端里**逐条**输入以下命令（`#` 后面是说明，不用输）：
+先下载项目：
+
+- **macOS**：终端输入 `git clone https://github.com/Hanlin-cheng6/youtube-fulltext.git`，然后 `cd youtube-fulltext`（没装 git 就先跑 `xcode-select --install`）
+- **Windows**：打开 <https://github.com/Hanlin-cheng6/youtube-fulltext>，点绿色「Code ▾」→「Download ZIP」，解压到一个固定位置（例如 `C:\youtube-fulltext`）。装了 git 的话也可以直接在 PowerShell 里 `git clone` 并 `cd` 进去
+
+### macOS：
 
 ```bash
-# 下载项目（如果你的电脑还没装 git，先装 Xcode 命令行工具：xcode-select --install）
-git clone https://github.com/Hanlin-cheng6/youtube-fulltext.git
-
-# 进入项目目录
-cd youtube-fulltext
-
 # 安装并启动后台服务：自动建虚拟环境、装依赖、注册开机自启
 ./service.sh install
-```
 
-最后一条会跑几分钟（下载依赖），中途有文字滚动是正常的。跑完后检查：
-
-```bash
+# 检查状态
 ./service.sh status
 ```
 
-看到服务是 running / loaded 状态就成了。再验证一次：打开浏览器访问 <http://127.0.0.1:8765>，能看到「YouTube 全文整理工具」页面就成功了。
+### Windows：
 
-**这个文件以后不用再动**——服务开机自启、崩溃自动重启、不占终端窗口。
+打开 PowerShell（在 `Win + R` 里输入 `powershell` 回车），`cd` 到项目目录后：
 
-> 如果 `./service.sh install` 报错，把完整报错内容复制下来再排查。常见原因是 Homebrew 或 Python 版本不对。
+```powershell
+# 安装并启动后台服务：自动建虚拟环境、装依赖、注册开机自启
+.\service.ps1 install
+
+# 检查状态
+.\service.ps1 status
+```
+
+如果 PowerShell 提示"禁止运行脚本"，用这条命令代替：`powershell -ExecutionPolicy Bypass -File service.ps1 install`。也可以直接双击 `service.bat` 查看状态、按提示输入命令。
+
+最后一条 install 命令会跑几分钟（下载依赖），中途有文字滚动是正常的。看到服务是 running / 已注册开机自启就成了。再验证一次：打开浏览器访问 <http://127.0.0.1:8765>，能看到「YouTube 全文整理工具」页面就成功了。
+
+**这个文件以后不用再动**——服务开机自启、不占终端窗口。macOS 的 launchd 崩溃会自动重启；Windows 若发现服务停了，运行 `.\service.ps1 restart`。
+
+> 如果 install 报错，把完整报错内容复制下来再排查。常见原因是 Python 版本不对、没勾选 Add Python to PATH、或网络装不了依赖。
 
 ---
 
@@ -80,7 +86,7 @@ cd youtube-fulltext
   3. 粘贴到网页的 Key 输入框里
   4. **输入后自动保存**，不用点任何保存按钮。按 `Cmd + R` 刷新页面，框里还留着内容（显示成圆点）就说明存好了
 - **「完成后自动把中文 MD 同步到 Obsidian」**：默认已勾，不用动。
-- **Obsidian 库下拉框**：选你要写入的库。列表会自动读取你电脑上 Obsidian 已打开的库；如果你的库没出现在列表里，选「自定义路径…」，把库的文件夹路径粘贴进去（例如 `/Users/你的名字/Documents/Obsidian/我的库`）。
+- **Obsidian 库下拉框**：选你要写入的库。列表会自动读取你电脑上 Obsidian 已打开的库（macOS 从 `~/Library/Application Support/obsidian/obsidian.json`，Windows 从 `%APPDATA%\obsidian\obsidian.json`）；如果你的库没出现在列表里，选「自定义路径…」，把库的文件夹路径粘贴进去（例如 `/Users/你的名字/Documents/Obsidian/我的库` 或 `C:\Users\你的名字\Documents\Obsidian\我的库`）。
 
 ### 2.3 代理、模型
 
@@ -98,13 +104,10 @@ cd youtube-fulltext
 1. 打开 Chrome，地址栏输入 `chrome://extensions` 回车
 2. 打开页面**右上角的「开发者模式」**开关
 3. 点左上角「加载已解压的扩展程序」
-4. 在弹出的文件夹选择窗口里，按 `Shift + Command + G`，粘贴你刚才 clone 的路径，末尾加上 `/chrome-extension`，例如：
+4. 在弹出的文件夹选择窗口里，直接粘贴项目路径并在末尾加上 `chrome-extension`，选中这个文件夹：
 
-   ```
-   /Users/你的名字/youtube-fulltext/chrome-extension
-   ```
-
-   回车，再点「选择」
+   - **macOS**：按 `Shift + Command + G` 调出路径框，粘贴例如 `/Users/你的名字/youtube-fulltext/chrome-extension`，回车，再点「选择」
+   - **Windows**：在窗口顶部地址栏直接粘贴例如 `C:\youtube-fulltext\chrome-extension`，回车，再点「选择文件夹」
 
 5. 扩展列表里出现「YouTube 全文整理」卡片就装好了。建议点一下拼图图标，把这个插件固定到工具栏方便点
 
@@ -130,11 +133,14 @@ cd youtube-fulltext
 ## 常见问题
 
 **插件面板显示「连不上本地服务」**
-说明后台服务停了。终端执行：
+说明后台服务停了。在项目目录执行：
 
 ```bash
-cd youtube-fulltext
+# macOS
 ./service.sh restart
+
+# Windows（PowerShell）
+.\service.ps1 restart
 ```
 
 **点了「一键转文字」但没有中文稿进 Obsidian**
@@ -155,8 +161,11 @@ cd youtube-fulltext
 ## 想卸载
 
 ```bash
-cd youtube-fulltext
+# macOS
 ./service.sh uninstall
+
+# Windows（PowerShell）
+.\service.ps1 uninstall
 ```
 
 然后在 `chrome://extensions` 里移除插件，最后删掉项目文件夹即可（`settings.json` 里的 Key 也会一起删除）。

@@ -408,10 +408,10 @@ def api_zip(job_id: str):
 if __name__ == "__main__":
     url = f"http://127.0.0.1:{PORT}"
     print(f"YouTube 全文整理工具已启动：{url}")
-    # launchd 后台服务模式：不自动弹浏览器，避免每次开机自启都弹窗
+    # 后台服务模式（macOS launchd / Windows 计划任务）：不自动弹浏览器
     if os.environ.get("YT_NO_BROWSER") != "1":
         print("关闭窗口或按 Ctrl+C 即可停止。")
         webbrowser.open(url)
     else:
-        print("后台服务模式（launchd）。用 ./service.sh status 查看状态。")
+        print("后台服务模式。macOS 用 ./service.sh status，Windows 用 service.ps1 status 查看状态。")
     app.run(host="127.0.0.1", port=PORT, threaded=True, debug=False)
