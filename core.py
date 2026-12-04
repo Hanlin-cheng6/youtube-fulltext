@@ -197,14 +197,18 @@ def probe_one(video_id: str, settings: dict | None = None) -> dict[str, Any]:
     opts = {
         "quiet": True,
         "no_warnings": True,
-        "skip_download": True,
         "noplaylist": True,
         "extract_flat": False,
     }
     opts.update(ydl_proxy_opts(settings))
     with YoutubeDL(opts) as ydl:
+        # process=False 只解析元数据，跳过格式选择与后处理。
+        # 探测阶段不需要视频/音频格式，用 skip_download 仍会触发格式选择，
+        # 某些视频（如只有少数格式）会报 "Requested format is not available"。
         info = ydl.extract_info(
-            f"https://www.youtube.com/watch?v={video_id}", download=False
+            f"https://www.youtube.com/watch?v={video_id}",
+            download=False,
+            process=False,
         )
     manual = sorted((info.get("subtitles") or {}).keys())
     auto = sorted((info.get("automatic_captions") or {}).keys())
