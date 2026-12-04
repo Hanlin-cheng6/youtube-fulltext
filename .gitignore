@@ -1,0 +1,19 @@
+# 运行环境
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+
+# 运行时产物（字幕、音频缓存、任务结果）
+outputs/
+clips/
+*.mp3
+*.wav
+*.m4a
+
+# macOS
+.DS_Store
+.AppleDouble
+
+# 生成脚本的中间文件
+.launcher.generated.applescript
