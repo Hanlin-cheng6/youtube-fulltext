@@ -18,4 +18,10 @@ if [ ! -f ".venv/.ready" ]; then
   touch .venv/.ready
 fi
 
+# --prepare-only: 只准备环境，供 launchd 的 service.sh 调用，不启动服务
+if [ "${1:-}" = "--prepare-only" ]; then
+  echo "环境就绪"
+  exit 0
+fi
+
 exec .venv/bin/python app.py

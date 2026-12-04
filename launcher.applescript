@@ -1,13 +1,19 @@
 set toolDir to "@@TOOL_DIR@@"
-set portCheck to "lsof -nP -iTCP:8765 -sTCP:LISTEN > /dev/null 2>&1 && echo running || echo stopped"
-set portState to do shell script portCheck
+set label to "com.han.youtube-fulltext"
+set uidNow to do shell script "id -u"
 
-if portState is "stopped" then
-	set cmdText to "cd " & quoted form of toolDir & " && ./start.command"
-	tell application "Terminal"
-		activate
-		do script cmdText
-	end tell
+-- 检查 launchd 是否已托管该服务
+set checkCmd to "launchctl print gui/" & uidNow & "/" & label & " >/dev/null 2>&1 && echo yes || echo no"
+set managed to do shell script checkCmd
+
+if managed is "no" then
+	-- 首次：注册为后台服务（service.sh 内有授权兜底）
+	do shell script "cd " & quoted form of toolDir & " && ./service.sh install"
 else
-	do shell script "open http://127.0.0.1:8765"
+	-- 已托管：确保服务在跑
+	do shell script "cd " & quoted form of toolDir & " && ./service.sh start"
 end if
+
+-- 服务就绪后打开浏览器
+delay 2
+do shell script "open http://127.0.0.1:8765"

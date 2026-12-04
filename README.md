@@ -39,17 +39,43 @@
 brew install ffmpeg
 ```
 
-### 方式一：命令行一键启动
+### 方式一：后台服务（推荐，开机自启、不占终端窗口）
 
 ```bash
 git clone <your-repo-url>
 cd youtube-fulltext
+./service.sh install
+```
+
+服务以 macOS launchd 托管，开机自动启动、常驻后台、崩溃自动重启。日志在 `~/Library/Logs/youtube-fulltext.{out,err}.log`。
+
+```bash
+./service.sh status    # 查看状态
+./service.sh logs      # 看日志
+./service.sh restart   # 重启
+./service.sh stop      # 停止并取消自启
+./service.sh uninstall # 卸载
+```
+
+后台模式不会自动弹浏览器。需要界面时双击桌面 App，或手动打开 <http://127.0.0.1:8765>。
+
+### 方式二：桌面 App（最省事）
+
+```bash
+./build_app.sh
+```
+
+桌面生成 `YouTube全文整理.app`。双击它会自动确保后台服务在跑（首次会请求系统授权），然后打开浏览器。**全程不弹终端窗口、不占用任何终端**，终端窗口留给你做别的项目。
+
+### 方式三：命令行前台启动（临时用）
+
+```bash
 ./start.command
 ```
 
-`start.command` 会自动创建 `.venv`、安装依赖、打开浏览器访问 `http://127.0.0.1:8765`。
+会占用当前终端窗口（关掉窗口或 Ctrl+C 即停止），并自动打开浏览器。适合临时调试。
 
-### 方式二：手动启动
+### 方式四：手动启动
 
 ```bash
 python3 -m venv .venv
@@ -58,14 +84,6 @@ python3 -m venv .venv
 ```
 
 然后打开 <http://127.0.0.1:8765>。
-
-### 方式三：macOS 桌面 App（可选）
-
-```bash
-./build_app.sh
-```
-
-会在桌面生成 `YouTube全文整理.app`。双击它自动起服务并打开浏览器，不会弹终端窗口，也不占用 WorkBuddy/IDE 的后台任务。
 
 ## 使用说明
 

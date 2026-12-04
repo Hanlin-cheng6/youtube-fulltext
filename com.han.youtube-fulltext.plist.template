@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<!--
+  launchd 后台服务模板。不要直接用这个文件，执行 ./service.sh install 时
+  会把下面占位符替换为实际路径后生成 com.han.youtube-fulltext.plist 并注册。
+    __PROJECT_DIR__ → 项目目录
+    __PYTHON_BIN__  → venv 里的 python 绝对路径
+    __HOME__        → 用户主目录
+
+  注意：这里直接用 python 二进制 exec app.py，不用 shell 脚本包一层。
+  launchd 拉起的 shell 没有「文档」目录隐私授权，读 ~/Documents 下的脚本会失败。
+-->
+<dict>
+    <key>Label</key>
+    <string>com.han.youtube-fulltext</string>
+
+    <key>ProgramArguments</key>
+    <array>
+        <string>__PYTHON_BIN__</string>
+        <string>__PROJECT_DIR__/app.py</string>
+    </array>
+
+    <key>WorkingDirectory</key>
+    <string>__PROJECT_DIR__</string>
+
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>PATH</key>
+        <string>/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+        <!-- 后台常驻时不自动弹浏览器；需要界面时双击桌面 App 或手动打开网址 -->
+        <key>YT_NO_BROWSER</key>
+        <string>1</string>
+    </dict>
+
+    <key>RunAtLoad</key>
+    <true/>
+
+    <key>KeepAlive</key>
+    <true/>
+
+    <key>ThrottleInterval</key>
+    <integer>10</integer>
+
+    <key>StandardOutPath</key>
+    <string>__HOME__/Library/Logs/youtube-fulltext.out.log</string>
+    <key>StandardErrorPath</key>
+    <string>__HOME__/Library/Logs/youtube-fulltext.err.log</string>
+
+    <key>ProcessType</key>
+    <string>Background</string>
+</dict>
+</plist>

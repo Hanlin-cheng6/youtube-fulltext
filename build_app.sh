@@ -18,4 +18,4 @@ osacompile -o "$APP_PATH" .launcher.generated.applescript
 rm -f .launcher.generated.applescript
 
 echo "已生成：$APP_PATH"
-echo "双击它即可启动工具（会自动起服务并打开浏览器）。"
+echo "双击它会启动后台服务并打开浏览器；服务常驻 launchd，不占终端窗口。"
