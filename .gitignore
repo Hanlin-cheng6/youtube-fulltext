@@ -27,5 +27,8 @@ settings.json
 # 本机转换记忆库（含个人观看记录，不入库）
 history.json
 
+# 插件待转链接队列（本机状态，不入库）
+queue.json
+
 # 打包好的插件压缩包（可从 chrome-extension/ 目录重新生成）
 youtube-fulltext-chrome-extension.zip

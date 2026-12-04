@@ -19,6 +19,13 @@ function isYouTube(url) {
   }
 }
 
+function refreshCount() {
+  chrome.runtime.sendMessage({ type: "queueCount" }, (resp) => {
+    if (chrome.runtime.lastError || !resp || !resp.ok) return;
+    $("count").textContent = `队列：${resp.count} 个`;
+  });
+}
+
 function send(type) {
   setStatus("处理中…");
   chrome.runtime.sendMessage({ type, url: currentUrl }, (resp) => {
@@ -31,6 +38,7 @@ function send(type) {
       return;
     }
     setStatus(resp.message || "已提交", "ok");
+    refreshCount();
     if (type === "run" && resp.job_id) pollJob(resp.job_id);
   });
 }
@@ -50,7 +58,7 @@ async function pollJob(jobId) {
         clearInterval(pollTimer);
         pollTimer = null;
         kind = "ok";
-        text += " · 已完成，结果页已打开";
+        text += " · 已完成";
         if (sync && sync.ok) text += `；已同步 ${(sync.files || []).length} 篇到 Obsidian`;
         else if (sync && !sync.skipped) text += "；Obsidian 同步失败：" + sync.error;
       } else if (sync && !sync.ok && !sync.skipped) {
@@ -73,7 +81,9 @@ chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
   $("syncBtn").disabled = !ok;
   $("runBtn").disabled = !ok;
   if (!ok) setStatus("请先在 YouTube 视频页打开本插件", "error");
+  else setStatus("就绪");
 });
 
+refreshCount();
 $("syncBtn").addEventListener("click", () => send("sync"));
 $("runBtn").addEventListener("click", () => send("run"));

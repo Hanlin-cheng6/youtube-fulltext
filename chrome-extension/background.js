@@ -23,8 +23,12 @@ async function callApi(path, options) {
   return data;
 }
 
-function openResultPage(jobId) {
-  chrome.tabs.create({ url: `${BASE}/?job=${encodeURIComponent(jobId)}` });
+function jsonPost(path, body) {
+  return callApi(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body || {})
+  });
 }
 
 chrome.runtime.onInstalled.addListener(() => {
@@ -34,32 +38,72 @@ chrome.runtime.onInstalled.addListener(() => {
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (!msg || typeof msg.type !== "string") return false;
 
+  // 同步链接：只加入本机队列，不打开任何新标签页，用户继续留在 YouTube
   if (msg.type === "sync") {
-    chrome.tabs.create({ url: `${BASE}/?url=${encodeURIComponent(msg.url || "")}` });
-    sendResponse({ ok: true, message: "已打开转换网页，链接已填好" });
-    return false;
-  }
-
-  if (msg.type === "run") {
     (async () => {
       try {
-        const data = await callApi("/api/one-click", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ urls: [msg.url], settings: {} })
-        });
-        openResultPage(data.job_id);
-        const failed = data.errors && data.errors.length ? `；${data.errors.join("；")}` : "";
+        const data = await jsonPost("/api/queue/add", { urls: [msg.url] });
+        await chrome.storage.local.set({ lastJobId: null });
         sendResponse({
           ok: true,
-          job_id: data.job_id,
-          message: `任务已提交：${data.job_id}${failed}`
+          count: data.count,
+          message: `已加入队列（共 ${data.count} 个），继续看视频吧`
         });
       } catch (err) {
         sendResponse({ ok: false, error: serviceHint(err) });
       }
     })();
-    return true; // 异步回包
+    return true;
+  }
+
+  // 一键转文字：取队列里全部链接统一开跑，不打开结果页
+  if (msg.type === "run") {
+    (async () => {
+      try {
+        const queue = await callApi("/api/queue");
+        if (!queue.count) {
+          // 队列为空时，把当前视频作为唯一任务，避免点了没反应
+          await jsonPost("/api/queue/add", { urls: [msg.url] });
+        }
+        const data = await jsonPost("/api/one-click", { use_queue: true, settings: {} });
+        await chrome.storage.local.set({ lastJobId: data.job_id });
+        const failed = data.errors && data.errors.length ? `；${data.errors.join("；")}` : "";
+        sendResponse({
+          ok: true,
+          job_id: data.job_id,
+          count: (data.items || []).length,
+          message: `已开始转 ${(data.items || []).length} 个视频${failed}`
+        });
+      } catch (err) {
+        sendResponse({ ok: false, error: serviceHint(err) });
+      }
+    })();
+    return true;
+  }
+
+  // 悬浮面板轮询任务状态：由 background 代发，绕开 YouTube 页的跨域限制
+  if (msg.type === "jobStatus") {
+    (async () => {
+      try {
+        const st = await callApi("/api/status/" + encodeURIComponent(msg.job_id));
+        sendResponse({ ok: true, status: st });
+      } catch (err) {
+        sendResponse({ ok: false, error: serviceHint(err) });
+      }
+    })();
+    return true;
+  }
+
+  if (msg.type === "queueCount") {
+    (async () => {
+      try {
+        const data = await callApi("/api/queue");
+        sendResponse({ ok: true, count: data.count });
+      } catch (err) {
+        sendResponse({ ok: false, error: serviceHint(err) });
+      }
+    })();
+    return true;
   }
 
   if (msg.type === "probeHealth") {

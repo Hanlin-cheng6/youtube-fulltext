@@ -605,6 +605,19 @@ async function loadInit() {
   renderVaults(saved.obsidian_vault || "");
   await loadHistory();
 
+  // 插件同步过来的链接：打开网页时自动填进输入框
+  try {
+    const qr = await fetch("/api/queue");
+    const qd = await qr.json();
+    const queued = (qd.items || []).map((x) => x.url || x.source).filter(Boolean);
+    if (queued.length) {
+      const existing = $("urls").value.trim();
+      $("urls").value = existing ? existing + "\n" + queued.join("\n") : queued.join("\n");
+      $("probeMsg").className = "msg ok";
+      $("probeMsg").textContent = `已从插件同步 ${queued.length} 个链接到队列，点「探测链接」即可继续。`;
+    }
+  } catch (e) {}
+
   // Safari/Chrome 的自动填充可能晚于脚本执行：若输入框已有 Key 但本机没存过，补存一次
   if ($("apiKey").value.trim() && !saved.translate_api_key) {
     setTimeout(saveSettings, 1200);

@@ -17,6 +17,11 @@
   margin-bottom: 9px;
   letter-spacing: 0.2px;
 }
+#yt-fulltext-panel .yt-ft-count {
+  font-size: 11px;
+  color: #9fc4e8;
+  margin: -4px 0 8px;
+}
 #yt-fulltext-panel .yt-ft-buttons {
   display: flex;
   flex-direction: column;

@@ -16,6 +16,8 @@ import core
 APP_DIR = Path(__file__).resolve().parent
 PORT = 8765
 SETTINGS_PATH = APP_DIR / "settings.json"
+QUEUE_PATH = APP_DIR / "queue.json"
+QUEUE_LOCK = threading.Lock()
 
 app = Flask(__name__)
 app.json.ensure_ascii = False
@@ -65,6 +67,76 @@ def merged_settings(incoming: dict | None) -> dict:
     result = load_saved_settings()
     result.update(incoming or {})
     return result
+
+
+# ---------------------------------------------------------------------------
+# 待转链接队列：插件同步时只入队不跳页，一键转文字时统一取走
+# ---------------------------------------------------------------------------
+def load_queue() -> list[dict]:
+    try:
+        data = json.loads(QUEUE_PATH.read_text(encoding="utf-8"))
+    except Exception:
+        return []
+    return data if isinstance(data, list) else []
+
+
+def save_queue(items: list[dict]) -> None:
+    QUEUE_PATH.write_text(
+        json.dumps(items, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+
+
+def queue_add(raw_urls) -> list[dict]:
+    """按 video_id 去重入队；已在队列里的不重复添加。"""
+    if isinstance(raw_urls, str):
+        raw_urls = [line for line in re.split(r"[\n,]+", raw_urls) if line.strip()]
+    with QUEUE_LOCK:
+        items = load_queue()
+        seen = {x.get("id") for x in items}
+        for raw in raw_urls or []:
+            video_id = core.normalize_video_id(str(raw))
+            if not video_id or video_id in seen:
+                continue
+            seen.add(video_id)
+            items.append(
+                {
+                    "id": video_id,
+                    "url": f"https://www.youtube.com/watch?v={video_id}",
+                    "source": str(raw),
+                }
+            )
+        save_queue(items)
+    return items
+
+
+@app.route("/api/queue")
+def api_queue_get():
+    items = load_queue()
+    return jsonify({"items": items, "count": len(items)})
+
+
+@app.route("/api/queue/add", methods=["POST"])
+def api_queue_add():
+    payload = request.get_json(silent=True) or {}
+    items = queue_add(payload.get("urls") or payload.get("url") or [])
+    return jsonify({"items": items, "count": len(items)})
+
+
+@app.route("/api/queue/clear", methods=["POST"])
+def api_queue_clear():
+    with QUEUE_LOCK:
+        save_queue([])
+    return jsonify({"ok": True, "count": 0})
+
+
+@app.route("/api/queue/remove", methods=["POST"])
+def api_queue_remove():
+    payload = request.get_json(silent=True) or {}
+    video_id = core.normalize_video_id(str(payload.get("id") or ""))
+    with QUEUE_LOCK:
+        items = [x for x in load_queue() if x.get("id") != video_id]
+        save_queue(items)
+    return jsonify({"items": items, "count": len(items)})
 
 
 @app.route("/")
@@ -173,6 +245,11 @@ def api_one_click():
     urls = payload.get("urls") or payload.get("url") or []
     if isinstance(urls, str):
         urls = [line for line in re.split(r"[\n,]+", urls) if line.strip()]
+    # 插件一键模式：没显式传链接时，取队列里收集好的全部链接
+    use_queue = bool(payload.get("use_queue")) or not urls
+    queued = load_queue() if use_queue else []
+    if queued:
+        urls = [x.get("url") or x.get("source") or x.get("id") for x in queued]
     settings = merged_settings(payload.get("settings") or {})
     settings.setdefault("model_size", "large-v3-turbo")
 
@@ -216,8 +293,18 @@ def api_one_click():
         args=(job_id, items, settings, job_dir),
         daemon=True,
     ).start()
+    # 队列已被取走处理，清空避免下次一键重复转同一批
+    if queued:
+        with QUEUE_LOCK:
+            save_queue([])
     return jsonify(
-        {"job_id": job_id, "items": items, "errors": errors, "job_dir": str(job_dir)}
+        {
+            "job_id": job_id,
+            "items": items,
+            "errors": errors,
+            "job_dir": str(job_dir),
+            "queued_count": len(queued),
+        }
     )
 
 

@@ -19,10 +19,11 @@
 <body>
   <h1>YouTube 全文整理</h1>
   <div class="sub" id="url">正在读取当前标签页…</div>
-  <button type="button" id="syncBtn">同步链接到转换网页</button>
-  <button type="button" id="runBtn" class="primary">一键转文字（探测+整理）</button>
+  <div class="sub" id="count" style="color:#185fa5;"></div>
+  <button type="button" id="syncBtn">同步链接到队列（不跳页）</button>
+  <button type="button" id="runBtn" class="primary">一键转文字（队列全部）</button>
   <div id="status">就绪</div>
-  <div class="foot">转写模型默认 large-v3-turbo；中文稿会自动写进 Obsidian。可在转换网页里改设置。</div>
+  <div class="foot">先在各个视频页点「同步」，再点「一键转文字」统一开跑。全程留在 YouTube，进度在这里看；中文稿自动写进 Obsidian。</div>
   <script src="popup.js"></script>
 </body>
 </html>
