@@ -10,6 +10,7 @@ from typing import Any
 
 MODEL_CACHE: dict[tuple[str, str], Any] = {}
 STATUS_LOCK = threading.Lock()
+HISTORY_LOCK = threading.Lock()
 
 
 def normalize_video_id(value: str) -> str | None:
@@ -704,6 +705,61 @@ def _write_video_files(job_dir: Path, rec: dict[str, Any], index: int) -> str:
 
 
 # ---------------------------------------------------------------------------
+# 转换记忆库：记录已转换过的视频主题、链接、转换时间（精确到分钟）
+# ---------------------------------------------------------------------------
+
+HISTORY_FILENAME = "history.json"
+
+
+def history_path(root: Path) -> Path:
+    return root / HISTORY_FILENAME
+
+
+def load_history(root: Path) -> list[dict[str, Any]]:
+    try:
+        data = json.loads(history_path(root).read_text(encoding="utf-8"))
+    except Exception:
+        return []
+    records = data.get("records") if isinstance(data, dict) else data
+    return records if isinstance(records, list) else []
+
+
+def append_history(root: Path, results: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """成功转换的视频写入记忆库；同一 video_id 只保留一条，更新时间与次数。"""
+    successful = [
+        rec for rec in (results or [])
+        if rec.get("text") and rec.get("id")
+    ]
+    if not successful:
+        return load_history(root)
+    converted_at = datetime.now().strftime("%Y-%m-%d %H:%M")
+    with HISTORY_LOCK:
+        records = load_history(root)
+        index = {r.get("id"): r for r in records if isinstance(r, dict)}
+        for rec in successful:
+            video_id = rec["id"]
+            entry = index.get(video_id) or {
+                "id": video_id,
+                "url": rec.get("url") or f"https://www.youtube.com/watch?v={video_id}",
+                "title": rec.get("title") or video_id,
+                "converted_at": converted_at,
+                "times": 0,
+            }
+            entry["title"] = rec.get("title") or entry.get("title") or video_id
+            entry["url"] = rec.get("url") or entry.get("url")
+            entry["converted_at"] = converted_at
+            entry["times"] = int(entry.get("times") or 0) + 1
+            index[video_id] = entry
+        records = sorted(index.values(), key=lambda r: r.get("converted_at") or "", reverse=True)
+        path = history_path(root)
+        path.write_text(
+            json.dumps({"records": records}, ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
+    return records
+
+
+# ---------------------------------------------------------------------------
 # Obsidian 同步：把中文全文写成笔记，放到库内独立子目录，不碰用户已有文件
 # ---------------------------------------------------------------------------
 
@@ -1016,6 +1072,9 @@ def run_job(job_id: str, items: list[dict], settings: dict, job_dir: Path) -> No
     status["state"] = "done"
     status["finished_at"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     combine_results(job_dir, status)
+
+    # 写入转换记忆库：主题 + 链接 + 精确到分钟的转换时间
+    append_history(job_dir.parent.parent, status.get("results") or [])
 
     # 自动把中文全文同步到 Obsidian（只写工具自己的子目录）
     sync_result = sync_to_obsidian(job_dir, status, settings)

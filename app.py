@@ -84,6 +84,12 @@ def api_obsidian_vaults():
     return jsonify({"vaults": core.detect_obsidian_vaults()})
 
 
+@app.route("/api/history")
+def api_history():
+    """转换记忆库：主题、链接、转换时间（精确到分钟）。"""
+    return jsonify({"records": core.load_history(APP_DIR)})
+
+
 @app.route("/api/network")
 def api_network():
     """让界面显示实际检测到的代理，避免用户猜端口。"""

@@ -23,3 +23,9 @@ com.han.youtube-fulltext.plist
 
 # 本机界面设置（含 DeepSeek API Key，不入库）
 settings.json
+
+# 本机转换记忆库（含个人观看记录，不入库）
+history.json
+
+# 打包好的插件压缩包（可从 chrome-extension/ 目录重新生成）
+youtube-fulltext-chrome-extension.zip

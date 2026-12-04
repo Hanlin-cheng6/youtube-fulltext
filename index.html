@@ -125,9 +125,7 @@ a:hover { text-decoration: underline; }
 
   <div class="card">
     <h2>第 1 步：粘贴视频链接</h2>
-    <textarea id="urls">https://youtu.be/j2VzCwJ7of8?si=3JYfOdcfz-X67qfP
-https://youtu.be/Mb6H7trzMfI?si=I6O0IYh0aWevn6Tb
-https://youtu.be/a17R16bsq4U?si=5j-jwWT-KV_O-5Cp</textarea>
+    <textarea id="urls" placeholder="一行一个，例如 https://youtu.be/xxxxxxxxxxx"></textarea>
     <div class="row">
       <label>代理：
         <select id="proxyMode">
@@ -213,6 +211,15 @@ https://youtu.be/a17R16bsq4U?si=5j-jwWT-KV_O-5Cp</textarea>
       <pre id="preview">暂无内容</pre>
     </details>
   </div>
+
+  <div class="card">
+    <div class="row" style="margin-top:0;justify-content:space-between;">
+      <h2 style="margin:0;">转换记忆库</h2>
+      <button id="historyRefreshBtn">刷新</button>
+    </div>
+    <p class="note" style="margin-top:4px;">每次转换完成自动记一条：视频主题、链接、转换时间（精确到分钟）。同一视频重复转换会更新到最新时间。链接输入框在成功后会自动清空。</p>
+    <div id="historyWrap"><span class="note">加载中...</span></div>
+  </div>
 </div>
 
 <script>
@@ -221,6 +228,7 @@ let probeItems = [];
 let pollTimer = null;
 let vaults = [];
 let currentJobId = null;
+let jobInputSnapshot = null;
 
 function collectSettings() {
   const vault = $("vaultSelect").value === "__custom__"
@@ -364,6 +372,7 @@ async function start() {
     return;
   }
   $("startBtn").disabled = true;
+  jobInputSnapshot = $("urls").value;
   await saveSettings();
   try {
     const resp = await fetch("/api/run", {
@@ -425,6 +434,17 @@ async function poll(jobId) {
         pollTimer = null;
         $("startBtn").disabled = false;
         await loadFiles(jobId);
+        // 转换成功后清空链接输入框，避免下次刷新还留着旧链接
+        if (jobInputSnapshot === null || $("urls").value === jobInputSnapshot) {
+          $("urls").value = "";
+          jobInputSnapshot = null;
+          const u = new URL(location.href);
+          if (u.searchParams.has("url")) {
+            u.searchParams.delete("url");
+            history.replaceState({}, "", u.pathname + u.search);
+          }
+        }
+        await loadHistory();
       }
     } catch (err) {
       $("logs").textContent = "状态读取失败：" + err;
@@ -521,6 +541,37 @@ function toggleCustomVault() {
   $("customVaultLabel").style.display = isCustom ? "flex" : "none";
 }
 
+function cnTime(value) {
+  const m = String(value || "").match(/^(\d{4})-(\d{2})-(\d{2}) (\d{2}:\d{2})$/);
+  return m ? `${m[1]} 年 ${Number(m[2])} 月 ${Number(m[3])} 日 ${m[4]}` : (value || "-");
+}
+
+async function loadHistory() {
+  const box = $("historyWrap");
+  try {
+    const r = await fetch("/api/history");
+    const data = await r.json();
+    const records = data.records || [];
+    if (!records.length) {
+      box.innerHTML = '<span class="note">还没有转换记录。完成一次转换后会自动记录在这里。</span>';
+      return;
+    }
+    let html = `<table><thead><tr><th>视频主题</th><th>链接</th><th>转换时间</th><th>次数</th></tr></thead><tbody>`;
+    records.forEach((rec) => {
+      const watch = `https://www.youtube.com/watch?v=${encodeURIComponent(rec.id)}`;
+      html += `<tr>
+        <td class="title">${esc(rec.title)}</td>
+        <td class="code"><a href="${esc(watch)}" target="_blank">${esc(rec.url || watch)}</a></td>
+        <td>${esc(cnTime(rec.converted_at))}</td>
+        <td>${esc(rec.times || 1)}</td>
+      </tr>`;
+    });
+    box.innerHTML = html + "</tbody></table>";
+  } catch (err) {
+    box.innerHTML = `<span class="bad">记忆库读取失败：${esc(err)}</span>`;
+  }
+}
+
 async function loadInit() {
   await showNetwork();
   let saved = {};
@@ -545,6 +596,7 @@ async function loadInit() {
     vaults = (await r.json()).vaults || [];
   } catch (e) {}
   renderVaults(saved.obsidian_vault || "");
+  await loadHistory();
 
   const params = new URLSearchParams(location.search);
   const incoming = params.get("url");
@@ -564,6 +616,7 @@ async function loadInit() {
 $("probeBtn").addEventListener("click", probe);
 $("startBtn").addEventListener("click", start);
 $("resyncBtn").addEventListener("click", resync);
+$("historyRefreshBtn").addEventListener("click", loadHistory);
 $("vaultSelect").addEventListener("change", toggleCustomVault);
 $("translateOn").addEventListener("change", () => {
   $("translateRow").style.display = $("translateOn").checked ? "flex" : "none";
