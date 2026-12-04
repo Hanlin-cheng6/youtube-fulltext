@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<style>
+  body { width: 310px; margin: 0; padding: 14px; font: 13px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif; color: #26282b; }
+  h1 { font-size: 15px; margin: 0 0 4px; font-weight: 600; }
+  .sub { font-size: 11px; color: #777; margin-bottom: 10px; word-break: break-all; }
+  button { width: 100%; padding: 9px; margin-bottom: 7px; border-radius: 7px; border: 1px solid #d8d8d8; background: #fff; font: inherit; cursor: pointer; }
+  button.primary { background: #185fa5; border-color: #185fa5; color: #fff; }
+  button:disabled { opacity: .5; cursor: default; }
+  #status { margin-top: 8px; padding: 8px; border-radius: 6px; background: #f4f6f8; font-size: 11px; word-break: break-all; min-height: 34px; }
+  #status.error { background: #fdf0f0; color: #a32d2d; }
+  #status.ok { background: #edf8f3; color: #0f6e56; }
+  .foot { margin-top: 9px; font-size: 11px; color: #888; }
+  a { color: #185fa5; }
+</style>
+</head>
+<body>
+  <h1>YouTube 全文整理</h1>
+  <div class="sub" id="url">正在读取当前标签页…</div>
+  <button type="button" id="syncBtn">同步链接到转换网页</button>
+  <button type="button" id="runBtn" class="primary">一键转文字（探测+整理）</button>
+  <div id="status">就绪</div>
+  <div class="foot">转写模型默认 large-v3-turbo；中文稿会自动写进 Obsidian。可在转换网页里改设置。</div>
+  <script src="popup.js"></script>
+</body>
+</html>

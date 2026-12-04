@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import json
 import os
+import re
 import threading
 import uuid
 from datetime import datetime
@@ -13,14 +15,73 @@ import core
 
 APP_DIR = Path(__file__).resolve().parent
 PORT = 8765
+SETTINGS_PATH = APP_DIR / "settings.json"
 
 app = Flask(__name__)
 app.json.ensure_ascii = False
 
 
+# ---------------------------------------------------------------------------
+# Chrome 插件要跨域访问本机服务：只放行插件来源与本地页面
+# ---------------------------------------------------------------------------
+@app.before_request
+def _cors_preflight():
+    if request.method == "OPTIONS":
+        return app.make_default_options_response()
+
+
+@app.after_request
+def _cors_headers(resp):
+    origin = request.headers.get("Origin", "")
+    if origin.startswith("chrome-extension://") or origin in {
+        "http://127.0.0.1:8765",
+        "http://localhost:8765",
+    }:
+        resp.headers["Access-Control-Allow-Origin"] = origin
+        resp.headers["Access-Control-Allow-Headers"] = "Content-Type"
+        resp.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
+        resp.headers["Vary"] = "Origin"
+    return resp
+
+
+def load_saved_settings() -> dict:
+    try:
+        return json.loads(SETTINGS_PATH.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+
+
+def save_saved_settings(data: dict) -> dict:
+    current = load_saved_settings()
+    current.update(data or {})
+    SETTINGS_PATH.write_text(
+        json.dumps(current, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+    return current
+
+
+def merged_settings(incoming: dict | None) -> dict:
+    """界面/插件传来的设置覆盖本机已保存设置；插件一键时无需重复传 API Key。"""
+    result = load_saved_settings()
+    result.update(incoming or {})
+    return result
+
+
 @app.route("/")
 def index():
     return send_file(APP_DIR / "index.html")
+
+
+@app.route("/api/settings", methods=["GET", "POST"])
+def api_settings():
+    if request.method == "POST":
+        return jsonify({"ok": True, "settings": save_saved_settings(request.get_json(silent=True) or {})})
+    return jsonify({"settings": load_saved_settings()})
+
+
+@app.route("/api/obsidian/vaults")
+def api_obsidian_vaults():
+    return jsonify({"vaults": core.detect_obsidian_vaults()})
 
 
 @app.route("/api/network")
@@ -40,7 +101,7 @@ def api_network():
 def api_probe():
     payload = request.get_json(silent=True) or {}
     urls = payload.get("urls") or []
-    settings = payload.get("settings") or {}
+    settings = merged_settings(payload.get("settings") or {})
     if isinstance(urls, str):
         urls = [line for line in urls.splitlines() if line.strip()]
 
@@ -84,7 +145,7 @@ def api_probe():
 def api_run():
     payload = request.get_json(silent=True) or {}
     items = payload.get("items") or []
-    settings = payload.get("settings") or {}
+    settings = merged_settings(payload.get("settings") or {})
     if not items:
         return jsonify({"error": "no_items"}), 400
 
@@ -97,6 +158,77 @@ def api_run():
     )
     thread.start()
     return jsonify({"job_id": job_id, "job_dir": str(job_dir)})
+
+
+@app.route("/api/one-click", methods=["POST"])
+def api_one_click():
+    """Chrome 插件用：探测 + 建任务 + 开跑，一次请求完成。"""
+    payload = request.get_json(silent=True) or {}
+    urls = payload.get("urls") or payload.get("url") or []
+    if isinstance(urls, str):
+        urls = [line for line in re.split(r"[\n,]+", urls) if line.strip()]
+    settings = merged_settings(payload.get("settings") or {})
+    settings.setdefault("model_size", "large-v3-turbo")
+
+    items: list[dict] = []
+    errors: list[str] = []
+    seen: set[str] = set()
+    for raw in urls:
+        video_id = core.normalize_video_id(str(raw))
+        if not video_id:
+            errors.append(f"无法识别的链接：{raw}")
+            continue
+        if video_id in seen:
+            continue
+        seen.add(video_id)
+        try:
+            info = core.probe_one(video_id, settings=settings)
+        except Exception as exc:
+            message = core.clean_error(exc)
+            errors.append(f"{video_id}: {core.error_reason(message)}")
+            continue
+        items.append(
+            {
+                "id": video_id,
+                "url": info.get("url") or f"https://www.youtube.com/watch?v={video_id}",
+                "title": info.get("title") or video_id,
+                "duration_text": info.get("duration_text"),
+                "lang": "auto",
+                "mode": "prefer",
+            }
+        )
+    if not items:
+        return jsonify({"error": "no_valid_videos", "details": errors}), 400
+
+    job_id = datetime.now().strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:6]
+    job_dir = core.create_job(job_id, items, settings, APP_DIR)
+    status = core.load_status(job_dir)
+    core.append_log(status, "一键模式：探测完成，自动开始整理")
+    core.save_status(job_dir, status)
+    threading.Thread(
+        target=core.run_job,
+        args=(job_id, items, settings, job_dir),
+        daemon=True,
+    ).start()
+    return jsonify(
+        {"job_id": job_id, "items": items, "errors": errors, "job_dir": str(job_dir)}
+    )
+
+
+@app.route("/api/obsidian/sync/<job_id>", methods=["POST"])
+def api_obsidian_sync(job_id: str):
+    """手动补同步：改了库路径或上次失败时可重试，不必重跑转写。"""
+    job_dir = APP_DIR / "outputs" / job_id
+    if not job_dir.exists():
+        return jsonify({"error": "job_not_found"}), 404
+    status = core.load_status(job_dir)
+    settings = dict(status.get("settings") or {})
+    payload = request.get_json(silent=True) or {}
+    settings.update(payload.get("settings") or {})
+    result = core.sync_to_obsidian(job_dir, status, settings)
+    status["obsidian_sync"] = result
+    core.save_status(job_dir, status)
+    return jsonify(result)
 
 
 @app.route("/api/status/<job_id>")

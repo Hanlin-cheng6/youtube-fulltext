@@ -49,7 +49,7 @@ textarea {
   background: #fff;
   color: var(--text);
 }
-select {
+select, input[type="text"], input[type="password"] {
   padding: 6px 8px;
   border: 1px solid var(--border);
   border-radius: 6px;
@@ -70,6 +70,7 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 .note { color: var(--muted); font-size: 12px; margin-top: 10px; }
 .msg { margin-top: 12px; color: var(--muted); }
 .msg.error { color: var(--warn); }
+.msg.ok { color: var(--ok); }
 table { width: 100%; border-collapse: collapse; margin-top: 14px; }
 th, td { text-align: left; padding: 9px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
 th { font-weight: 500; color: var(--muted); font-size: 12px; }
@@ -99,18 +100,27 @@ a:hover { text-decoration: underline; }
   padding: 5px 12px;
   background: #fff;
 }
+.ext-tip {
+  border-color: #b9d4eb;
+  background: #f2f8fd;
+  font-size: 13px;
+}
 </style>
 </head>
 <body>
 <div class="wrap">
   <header>
     <h1>YouTube 全文整理工具</h1>
-    <p class="sub">粘贴视频链接 → 探测字幕语言 → 优先抓字幕，没有就转音频 → 导出全文。所有文件都留在你电脑上。</p>
+    <p class="sub">粘贴视频链接 → 自动探测 → 自动整理 → 中文稿自动进 Obsidian。探测完会直接开始后续步骤，不用再点第二次。</p>
   </header>
 
   <div class="card" style="border-color:#a32d2d;background:#fdf3f3;">
     <h2 style="color:#a32d2d;">使用须知（必读）</h2>
     <p style="margin:0;">本工具<strong>仅供处理你本人拥有版权、或已获得权利人明确授权的视频</strong>。禁止处理未经授权的他人视频、付费/私密/会员内容；禁止将抓取或转写得到的他人视频全文（字幕、逐字稿及其译文）转载、公开发布、出售或商用。使用即表示你已确认对所处理视频拥有相应权利，并自行遵守 YouTube 服务条款及所在地版权法律法规，相关责任由使用者自行承担。</p>
+  </div>
+
+  <div class="card ext-tip">
+    <strong>Chrome 插件已就绪</strong>　在 YouTube 视频页点悬浮面板的「同步链接」可把当前视频送进本页；点「一键转文字」会直接后台探测+整理，完成后自动打开本页看进度。插件目录：<span class="code">chrome-extension/</span>，安装方法见 README。
   </div>
 
   <div class="card">
@@ -126,20 +136,21 @@ https://youtu.be/a17R16bsq4U?si=5j-jwWT-KV_O-5Cp</textarea>
           <option value="custom">自定义代理</option>
         </select>
       </label>
-      <input type="text" id="proxyUrl" placeholder="http://127.0.0.1:7890" style="flex:1;min-width:220px;padding:7px 9px;border:1px solid var(--border);border-radius:6px;">
+      <input type="text" id="proxyUrl" placeholder="http://127.0.0.1:7890" style="flex:1;min-width:220px;">
+      <label><input type="checkbox" id="autoChain" checked> 探测完自动开始整理（默认开）</label>
     </div>
     <div class="msg" id="proxyInfo" style="margin-top:6px;font-size:12px;">正在检测系统代理...</div>
     <div class="row">
       <button class="primary" id="probeBtn">探测链接</button>
       <button id="clearBtn">清空结果</button>
     </div>
-    <div class="msg" id="probeMsg">三个测试链接已预填。探测只读取元数据，不下载音视频。</div>
+    <div class="msg" id="probeMsg">探测只读取元数据，不下载音视频。探测完成后会自动进入第 2、3 步。</div>
     <div id="tableWrap"></div>
-    <p class="note">如果探测失败，下面表格会显示具体错误。常见原因：代理 502、SSL 连接中断、当前网络无法访问 YouTube。</p>
+    <p class="note">如果探测失败，下面表格会显示具体错误。常见原因：代理 502、SSL 连接中断、当前网络无法访问 YouTube。需要逐条改语言/处理方式时，取消勾选「探测完自动开始整理」再探测。</p>
   </div>
 
   <div class="card">
-    <h2>第 2 步：选择处理方式</h2>
+    <h2>第 2 步：处理方式与同步（已默认好，通常不用改）</h2>
     <div class="row">
       <label>转写模型（仅在视频无字幕、需要音频转写时才用到）：
         <select id="modelSize">
@@ -162,14 +173,27 @@ https://youtu.be/a17R16bsq4U?si=5j-jwWT-KV_O-5Cp</textarea>
     </div>
     <div class="row" id="translateRow" style="display:none;">
       <label style="flex:1;min-width:260px;">DeepSeek API Key：
-        <input type="password" id="apiKey" placeholder="sk-xxxxxxxx" style="width:100%;padding:7px 9px;border:1px solid var(--border);border-radius:6px;margin-top:4px;">
+        <input type="password" id="apiKey" placeholder="sk-xxxxxxxx" style="width:100%;margin-top:4px;">
       </label>
     </div>
-    <p class="note">翻译使用 DeepSeek API（deepseek-chat），需在 <a href="https://platform.deepseek.com/api_keys" target="_blank">platform.deepseek.com</a> 申请 key。翻译结果保存为「全文_中文.md」，原文仍保留；中文视频自动跳过翻译；长文本分段翻译并缓存，中断后重跑不重复扣费。Key 只在本机使用，不上传任何第三方。</p>
-    <div class="row">
-      <button class="primary" id="startBtn" disabled>开始整理</button>
+    <p class="note">翻译使用 DeepSeek API（deepseek-chat），需在 <a href="https://platform.deepseek.com/api_keys" target="_blank">platform.deepseek.com</a> 申请 key。中文视频自动跳过翻译；长文本分段翻译并缓存，中断后重跑不重复扣费。Key 只保存在本机 settings.json，不上传任何第三方。</p>
+    <div class="row" style="border-top:1px solid var(--border);padding-top:14px;margin-top:6px;">
+      <label><input type="checkbox" id="obsidianOn" checked> 完成后自动把中文 MD 同步到 Obsidian</label>
     </div>
-    <p class="note">上方表格里每行的「语言」按视频口播语言选即可（zh-CN → zh-Hans，英语 → en）。这里选的模型只在「强制音频转写」或没抓到字幕时才会用到；有字幕时不影响结果。语言代码：en 英语 · ko 韩语 · ja 日语 · zh-Hans 简体中文 · zh-Hant 繁体中文 · auto 自动挑选（优先英语）。</p>
+    <div class="row" id="obsidianRow">
+      <label style="flex:1;min-width:320px;">目标库：
+        <select id="vaultSelect" style="width:100%;margin-top:4px;"></select>
+      </label>
+      <label id="customVaultLabel" style="display:none;flex:1;min-width:320px;">自定义库路径：
+        <input type="text" id="vaultCustom" placeholder="/Users/xxx/Documents/Obsidian/MyVault" style="width:100%;margin-top:4px;">
+      </label>
+    </div>
+    <p class="note">笔记只写入库内 <span class="code">YouTube全文整理/日期/</span> 子目录，带标题、URL、日期的 YAML 头，不会改动你已有的笔记。只有生成了中文翻译的视频才会写入。</p>
+    <div class="row">
+      <button id="startBtn" disabled>手动开始整理</button>
+      <span class="note" style="margin-top:0;">默认自动衔接，这个按钮只在你关掉自动模式时才需要点。</span>
+    </div>
+    <p class="note">表格里每行的「语言」按视频口播语言选即可（zh-CN → zh-Hans，英语 → en）。语言代码：en 英语 · ko 韩语 · ja 日语 · zh-Hans 简体中文 · zh-Hant 繁体中文 · auto 自动挑选（优先英语）。</p>
   </div>
 
   <div class="card">
@@ -177,6 +201,8 @@ https://youtu.be/a17R16bsq4U?si=5j-jwWT-KV_O-5Cp</textarea>
     <div id="jobLine" class="msg">尚未开始</div>
     <div class="progress-outer"><div class="progress-inner" id="progressBar"></div></div>
     <pre id="logs">等待任务...</pre>
+    <div class="msg" id="syncInfo"></div>
+    <div class="row"><button id="resyncBtn" style="display:none;">重新同步到 Obsidian</button></div>
   </div>
 
   <div class="card">
@@ -193,16 +219,24 @@ https://youtu.be/a17R16bsq4U?si=5j-jwWT-KV_O-5Cp</textarea>
 const $ = (id) => document.getElementById(id);
 let probeItems = [];
 let pollTimer = null;
+let vaults = [];
+let currentJobId = null;
 
 function collectSettings() {
+  const vault = $("vaultSelect").value === "__custom__"
+    ? $("vaultCustom").value.trim()
+    : $("vaultSelect").value;
   return {
     proxy_mode: $("proxyMode").value,
     proxy_url: $("proxyUrl").value.trim(),
     model_size: $("modelSize").value,
     device: $("device").value,
     clean_annotations: $("cleanAnn").checked,
+    auto_chain: $("autoChain").checked,
     translate: $("translateOn").checked,
-    translate_api_key: $("apiKey").value.trim()
+    translate_api_key: $("apiKey").value.trim(),
+    obsidian_sync: $("obsidianOn").checked,
+    obsidian_vault: vault
   };
 }
 
@@ -257,12 +291,23 @@ function renderTable(items) {
   $("startBtn").disabled = false;
 }
 
+async function saveSettings() {
+  try {
+    await fetch("/api/settings", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(collectSettings())
+    });
+  } catch (e) { /* 设置保存失败不影响本次任务 */ }
+}
+
 async function probe() {
   const msg = $("probeMsg");
   msg.className = "msg";
   msg.textContent = "正在探测，请稍候...";
   $("probeBtn").disabled = true;
   try {
+    await saveSettings();
     const resp = await fetch("/api/probe", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -277,6 +322,11 @@ async function probe() {
       msg.textContent = `${bad.length} 个链接探测失败。${detail.slice(0, 400)}`;
     } else {
       msg.textContent = `探测完成，共 ${(data.items || []).length} 个视频。`;
+    }
+    // 第一步完成 → 自动衔接第二步、第三步
+    if ($("autoChain").checked && probeItems.some((x) => x.id && !x.error)) {
+      msg.textContent += " 正在自动开始整理...";
+      await start();
     }
   } catch (err) {
     msg.className = "msg error";
@@ -293,6 +343,7 @@ async function start() {
     if (!box.checked) return;
     const i = Number(box.dataset.i);
     const item = usable[i];
+    if (!item || item.error) return;
     const lang = document.querySelector(`.lang[data-i="${i}"]`).value;
     const mode = document.querySelector(`.mode[data-i="${i}"]`).value;
     items.push({
@@ -307,12 +358,13 @@ async function start() {
 
   const settings = collectSettings();
   if (settings.translate && !settings.translate_api_key) {
-    $("jobMsg").className = "msg error";
-    $("jobMsg").textContent = "已勾选自动翻译，请先填写 DeepSeek API Key（或取消勾选翻译）";
+    $("jobLine").className = "msg error";
+    $("jobLine").textContent = "已勾选自动翻译，请先填写 DeepSeek API Key（或取消勾选翻译）";
     $("apiKey").focus();
     return;
   }
   $("startBtn").disabled = true;
+  await saveSettings();
   try {
     const resp = await fetch("/api/run", {
       method: "POST",
@@ -321,12 +373,34 @@ async function start() {
     });
     const data = await resp.json();
     if (!data.job_id) throw new Error(data.error || "start_failed");
+    currentJobId = data.job_id;
+    $("jobLine").className = "msg";
     $("jobLine").textContent = "任务编号：" + data.job_id;
     $("logs").textContent = "任务已提交...";
+    $("syncInfo").textContent = "";
+    $("resyncBtn").style.display = "none";
     poll(data.job_id);
   } catch (err) {
+    $("jobLine").className = "msg error";
     $("jobLine").textContent = "启动失败：" + err;
     $("startBtn").disabled = false;
+  }
+}
+
+function showSync(sync) {
+  const box = $("syncInfo");
+  if (!sync) return;
+  if (sync.ok) {
+    box.className = "msg ok";
+    const count = (sync.files || []).length;
+    box.textContent = count
+      ? `已同步 ${count} 篇中文笔记到 Obsidian：${sync.folder}`
+      : "本次没有中文译文，未写入 Obsidian";
+    $("resyncBtn").style.display = "inline-block";
+  } else if (!sync.skipped) {
+    box.className = "msg error";
+    box.textContent = "Obsidian 同步失败：" + (sync.error || "未知错误");
+    $("resyncBtn").style.display = "inline-block";
   }
 }
 
@@ -334,17 +408,18 @@ async function poll(jobId) {
   if (pollTimer) clearInterval(pollTimer);
   const tick = async () => {
     try {
-      const resp = await fetch(`/api/status/${jobId}`);
+      const resp = await fetch(`/api/status/${encodeURIComponent(jobId)}`);
       const st = await resp.json();
       const stateMap = { queued: "排队中", running: "处理中", done: "已完成" };
       const prog = st.progress;
       const detail = prog && prog.message ? " · " + prog.message : "";
+      $("jobLine").className = "msg";
       $("jobLine").textContent = `任务 ${jobId} · ${stateMap[st.state] || st.state} · ${st.done || 0}/${st.total || 0}${detail}`;
-      // 细进度：已完成视频 + 当前视频内部百分比
       const base = st.total ? (st.done || 0) / st.total : 0;
       const inner = prog && prog.phase ? (prog.pct || 0) / 100 / (st.total || 1) : 0;
       $("progressBar").style.width = `${Math.min(100, (base + inner) * 100)}%`;
       $("logs").textContent = (st.logs || []).join("\n");
+      showSync(st.obsidian_sync);
       if (st.state === "done") {
         clearInterval(pollTimer);
         pollTimer = null;
@@ -357,6 +432,24 @@ async function poll(jobId) {
   };
   await tick();
   pollTimer = setInterval(tick, 1200);
+}
+
+async function resync() {
+  if (!currentJobId) return;
+  $("resyncBtn").disabled = true;
+  try {
+    const resp = await fetch(`/api/obsidian/sync/${encodeURIComponent(currentJobId)}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ settings: collectSettings() })
+    });
+    showSync(await resp.json());
+  } catch (err) {
+    $("syncInfo").className = "msg error";
+    $("syncInfo").textContent = "重新同步失败：" + err;
+  } finally {
+    $("resyncBtn").disabled = false;
+  }
 }
 
 async function loadFiles(jobId) {
@@ -375,7 +468,6 @@ async function loadFiles(jobId) {
 
   let html = `<a class="pill" style="background:var(--accent);color:#fff;border-color:var(--accent)" href="/api/zip/${enc(jobId)}">↓ 打包下载全部（ZIP）</a>`;
   groups.forEach((g) => {
-    // 文件夹名格式：01_标题_ID，取中间标题部分做标题
     const parts = g.name.split("_");
     const label = parts.length >= 3 ? parts.slice(1, -1).join("_") : g.name;
     html += `<div class="group"><div class="group-title">📁 ${esc(label)}</div><div class="filelist">${g.files.map(link).join("")}</div></div>`;
@@ -410,15 +502,76 @@ async function showNetwork() {
   }
 }
 
+function renderVaults(savedVault) {
+  const sel = $("vaultSelect");
+  const opts = vaults.map((v) => {
+    const label = `${v.name}${v.open ? "（当前打开）" : ""} — ${v.path}${v.exists ? "" : " [路径不存在]"}`;
+    const chosen = (savedVault && savedVault === v.path) || (!savedVault && v.open);
+    return `<option value="${esc(v.path)}"${chosen ? " selected" : ""}>${esc(label)}</option>`;
+  });
+  const custom = savedVault && !vaults.some((v) => v.path === savedVault);
+  opts.push(`<option value="__custom__"${custom ? " selected" : ""}>自定义路径…</option>`);
+  sel.innerHTML = opts.join("");
+  $("vaultCustom").value = custom ? savedVault : "";
+  toggleCustomVault();
+}
+
+function toggleCustomVault() {
+  const isCustom = $("vaultSelect").value === "__custom__";
+  $("customVaultLabel").style.display = isCustom ? "flex" : "none";
+}
+
+async function loadInit() {
+  await showNetwork();
+  let saved = {};
+  try {
+    const r = await fetch("/api/settings");
+    saved = (await r.json()).settings || {};
+  } catch (e) {}
+  if (saved.proxy_mode) $("proxyMode").value = saved.proxy_mode;
+  if (saved.proxy_url) $("proxyUrl").value = saved.proxy_url;
+  if (saved.model_size) $("modelSize").value = saved.model_size;
+  if (saved.device) $("device").value = saved.device;
+  if (typeof saved.clean_annotations === "boolean") $("cleanAnn").checked = saved.clean_annotations;
+  if (typeof saved.auto_chain === "boolean") $("autoChain").checked = saved.auto_chain;
+  if (typeof saved.translate === "boolean") $("translateOn").checked = saved.translate;
+  if (saved.translate_api_key) $("apiKey").value = saved.translate_api_key;
+  if (typeof saved.obsidian_sync === "boolean") $("obsidianOn").checked = saved.obsidian_sync;
+  $("translateRow").style.display = $("translateOn").checked ? "flex" : "none";
+  $("obsidianRow").style.display = $("obsidianOn").checked ? "flex" : "none";
+
+  try {
+    const r = await fetch("/api/obsidian/vaults");
+    vaults = (await r.json()).vaults || [];
+  } catch (e) {}
+  renderVaults(saved.obsidian_vault || "");
+
+  const params = new URLSearchParams(location.search);
+  const incoming = params.get("url");
+  const job = params.get("job");
+  if (incoming) {
+    $("urls").value = incoming;
+    $("probeMsg").className = "msg ok";
+    $("probeMsg").textContent = "已从 Chrome 插件同步当前视频链接，点「探测链接」即可（之后会自动衔接）。";
+  }
+  if (job) {
+    currentJobId = job;
+    $("jobLine").textContent = "正在查看任务 " + job;
+    poll(job);
+  }
+}
+
 $("probeBtn").addEventListener("click", probe);
-showNetwork();
+$("startBtn").addEventListener("click", start);
+$("resyncBtn").addEventListener("click", resync);
+$("vaultSelect").addEventListener("change", toggleCustomVault);
 $("translateOn").addEventListener("change", () => {
   $("translateRow").style.display = $("translateOn").checked ? "flex" : "none";
-  if ($("translateOn").checked && !$("apiKey").value.trim()) {
-    $("apiKey").focus();
-  }
+  if ($("translateOn").checked && !$("apiKey").value.trim()) $("apiKey").focus();
 });
-$("startBtn").addEventListener("click", start);
+$("obsidianOn").addEventListener("change", () => {
+  $("obsidianRow").style.display = $("obsidianOn").checked ? "flex" : "none";
+});
 $("clearBtn").addEventListener("click", () => {
   probeItems = [];
   $("tableWrap").innerHTML = "";
@@ -426,6 +579,7 @@ $("clearBtn").addEventListener("click", () => {
   $("probeMsg").className = "msg";
   $("startBtn").disabled = true;
 });
+loadInit();
 </script>
 </body>
 </html>

@@ -1,0 +1,48 @@
+#yt-fulltext-panel {
+  position: fixed;
+  right: 18px;
+  bottom: 18px;
+  z-index: 2147483000;
+  width: 218px;
+  padding: 12px;
+  border-radius: 12px;
+  background: rgba(24, 28, 34, 0.94);
+  color: #f2f4f7;
+  font: 13px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.35);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+#yt-fulltext-panel .yt-ft-title {
+  font-weight: 600;
+  margin-bottom: 9px;
+  letter-spacing: 0.2px;
+}
+#yt-fulltext-panel .yt-ft-buttons {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+#yt-fulltext-panel button {
+  appearance: none;
+  width: 100%;
+  padding: 7px 9px;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.08);
+  color: #f2f4f7;
+  font: inherit;
+  cursor: pointer;
+}
+#yt-fulltext-panel button:hover { background: rgba(255, 255, 255, 0.16); }
+#yt-fulltext-panel button.yt-ft-primary {
+  background: #185fa5;
+  border-color: #185fa5;
+  color: #fff;
+}
+#yt-fulltext-panel button.yt-ft-primary:hover { background: #1a6cbb; }
+#yt-fulltext-panel .yt-ft-status {
+  margin-top: 9px;
+  font-size: 11px;
+  color: #d8e8fb;
+  word-break: break-all;
+}

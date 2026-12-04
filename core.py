@@ -4,6 +4,7 @@ import html
 import json
 import re
 import threading
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -702,6 +703,116 @@ def _write_video_files(job_dir: Path, rec: dict[str, Any], index: int) -> str:
     return folder
 
 
+# ---------------------------------------------------------------------------
+# Obsidian 同步：把中文全文写成笔记，放到库内独立子目录，不碰用户已有文件
+# ---------------------------------------------------------------------------
+
+OBSIDIAN_SUBDIR = "YouTube全文整理"
+
+
+def obsidian_config_path() -> Path:
+    return Path.home() / "Library" / "Application Support" / "obsidian" / "obsidian.json"
+
+
+def detect_obsidian_vaults() -> list[dict[str, Any]]:
+    """读取本机 Obsidian 的库列表（obsidian.json），供界面选择同步目标。"""
+    path = obsidian_config_path()
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        return []
+    vaults = data.get("vaults") or {}
+    result: list[dict[str, Any]] = []
+    for vault_id, info in vaults.items():
+        raw_path = (info or {}).get("path")
+        if not raw_path:
+            continue
+        p = Path(str(raw_path)).expanduser()
+        result.append(
+            {
+                "id": vault_id,
+                "path": str(p),
+                "name": p.name,
+                "open": bool((info or {}).get("open")),
+                "exists": p.is_dir(),
+            }
+        )
+    # 当前打开的库排在最前面，方便默认选中
+    result.sort(key=lambda x: (not x["open"], x["name"].lower()))
+    return result
+
+
+def resolve_obsidian_vault(settings: dict | None) -> Path | None:
+    """优先用界面里显式指定的库；否则用 Obsidian 当前打开的库。"""
+    settings = settings or {}
+    custom = str(settings.get("obsidian_vault") or "").strip()
+    if custom:
+        p = Path(custom).expanduser()
+        return p if p.is_dir() else None
+    vaults = detect_obsidian_vaults()
+    for v in vaults:
+        if v.get("open") and v.get("exists"):
+            return Path(v["path"])
+    for v in vaults:
+        if v.get("exists"):
+            return Path(v["path"])
+    return None
+
+
+def _obsidian_frontmatter(rec: dict[str, Any]) -> str:
+    def q(value: Any) -> str:
+        return str(value or "").replace("\\", "\\\\").replace('"', '\\"')
+
+    return "\n".join(
+        [
+            "---",
+            f'title: "{q(rec.get("title"))}"',
+            f'url: "{q(rec.get("url"))}"',
+            f'video_id: "{q(rec.get("id"))}"',
+            f'date: "{datetime.now().strftime("%Y-%m-%d")}"',
+            f'language: "{q(rec.get("language_code"))}"',
+            f'source: "{q(rec.get("source"))}"',
+            "tags:",
+            "  - youtube",
+            "  - 全文整理",
+            "---",
+            "",
+        ]
+    )
+
+
+def sync_to_obsidian(
+    job_dir: Path, status: dict[str, Any], settings: dict | None
+) -> dict[str, Any]:
+    """把任务的中文全文写成 Obsidian 笔记；只新建/更新本工具自己的子目录。"""
+    settings = settings or {}
+    if not settings.get("obsidian_sync", True):
+        return {"ok": False, "skipped": True, "reason": "disabled"}
+    vault = resolve_obsidian_vault(settings)
+    if not vault:
+        return {"ok": False, "error": "未找到可用的 Obsidian 库，请在网页里手动指定库路径"}
+    folder = vault / OBSIDIAN_SUBDIR / datetime.now().strftime("%Y-%m-%d")
+    written: list[dict[str, str]] = []
+    for rec in status.get("results") or []:
+        translation = (rec.get("translation") or "").strip()
+        if not translation:
+            continue  # 没有中文译文的视频不写笔记
+        title = rec.get("title") or rec.get("id")
+        filename = safe_filename(f"{title}_{rec['id']}", 70) + ".md"
+        dest = folder / filename
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text(
+            _obsidian_frontmatter(rec) + translation + "\n", encoding="utf-8"
+        )
+        written.append({"path": str(dest), "title": title})
+    return {
+        "ok": True,
+        "vault": str(vault),
+        "folder": str(folder),
+        "files": written,
+    }
+
+
 def combine_results(job_dir: Path, status: dict[str, Any]) -> Path:
     results = status.get("results") or []
     lines = [
@@ -905,5 +1016,21 @@ def run_job(job_id: str, items: list[dict], settings: dict, job_dir: Path) -> No
     status["state"] = "done"
     status["finished_at"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     combine_results(job_dir, status)
+
+    # 自动把中文全文同步到 Obsidian（只写工具自己的子目录）
+    sync_result = sync_to_obsidian(job_dir, status, settings)
+    status["obsidian_sync"] = sync_result
+    if sync_result.get("ok"):
+        count = len(sync_result.get("files", []))
+        if count:
+            append_log(
+                status,
+                f"已同步 {count} 篇中文笔记到 Obsidian：{sync_result.get('folder')}",
+            )
+        else:
+            append_log(status, "本次没有中文译文，未写入 Obsidian")
+    elif not sync_result.get("skipped"):
+        append_log(status, f"Obsidian 同步失败：{sync_result.get('error')}")
+
     append_log(status, "全部处理完成")
     save_status(job_dir, status)

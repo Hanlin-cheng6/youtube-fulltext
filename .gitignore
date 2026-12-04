@@ -20,3 +20,6 @@ clips/
 
 # launchd 生成的本机 plist（含绝对路径，不入库；模板 template 保留）
 com.han.youtube-fulltext.plist
+
+# 本机界面设置（含 DeepSeek API Key，不入库）
+settings.json
