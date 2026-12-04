@@ -167,7 +167,7 @@ a:hover { text-decoration: underline; }
       <label><input type="checkbox" id="cleanAnn" checked> 清理 [Music] 等噪声标记</label>
     </div>
     <div class="row" style="border-top:1px solid var(--border);padding-top:14px;margin-top:6px;">
-      <label><input type="checkbox" id="translateOn"> 抓完后自动翻译成中文（英文字幕 → 中文）</label>
+      <label><input type="checkbox" id="translateOn" checked> 抓完后自动翻译成中文（英文字幕 → 中文，默认开启；填一次 Key 后自动保存）</label>
     </div>
     <div class="row" id="translateRow" style="display:none;">
       <label style="flex:1;min-width:260px;">DeepSeek API Key：
@@ -307,6 +307,13 @@ async function saveSettings() {
       body: JSON.stringify(collectSettings())
     });
   } catch (e) { /* 设置保存失败不影响本次任务 */ }
+}
+
+// 任何设置一改动就立即落盘：勾选、输入 Key、选库、改模型都算，不用再点保存
+let saveTimer = null;
+function scheduleSave() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(saveSettings, 400);
 }
 
 async function probe() {
@@ -598,6 +605,11 @@ async function loadInit() {
   renderVaults(saved.obsidian_vault || "");
   await loadHistory();
 
+  // Safari/Chrome 的自动填充可能晚于脚本执行：若输入框已有 Key 但本机没存过，补存一次
+  if ($("apiKey").value.trim() && !saved.translate_api_key) {
+    setTimeout(saveSettings, 1200);
+  }
+
   const params = new URLSearchParams(location.search);
   const incoming = params.get("url");
   const job = params.get("job");
@@ -617,6 +629,11 @@ $("probeBtn").addEventListener("click", probe);
 $("startBtn").addEventListener("click", start);
 $("resyncBtn").addEventListener("click", resync);
 $("historyRefreshBtn").addEventListener("click", loadHistory);
+["proxyMode", "proxyUrl", "modelSize", "device", "cleanAnn", "autoChain", "translateOn", "apiKey", "obsidianOn", "vaultSelect", "vaultCustom"]
+  .forEach((id) => {
+    $(id).addEventListener("change", scheduleSave);
+    $(id).addEventListener("input", scheduleSave);
+  });
 $("vaultSelect").addEventListener("change", toggleCustomVault);
 $("translateOn").addEventListener("change", () => {
   $("translateRow").style.display = $("translateOn").checked ? "flex" : "none";
