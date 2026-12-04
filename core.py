@@ -127,7 +127,7 @@ def effective_proxy(settings: dict | None) -> str | None:
 
 
 def ydl_proxy_opts(settings: dict | None) -> dict[str, Any]:
-    # android 客户端可绕过 YouTube 的网页端 bot 检测；web 作为回退。
+    # 客户端兼容回退：优先 android 客户端，失败时回退 web 客户端。
     opts: dict[str, Any] = {
         "extractor_args": {"youtube": {"player_client": ["android", "web"]}},
         "retries": 3,

@@ -1,4 +1,5 @@
-flask>=3.0
-yt-dlp>=2025.12
-youtube-transcript-api>=1.0
-faster-whisper>=1.1
+# 直接依赖已锁定为精确版本（2026-12-04 核实于 PyPI），升级前请先回归测试
+flask==3.1.3
+yt-dlp==2026.11.23
+youtube-transcript-api==1.2.6
+faster-whisper==1.2.1
